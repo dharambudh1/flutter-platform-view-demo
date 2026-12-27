@@ -1,0 +1,29 @@
+# Dart package name used by package imports and Flutter tooling.
+name: flutter_platform_view_demo
+description: "A Flutter Platform Views demo for Android and iOS."
+# Keep this application out of the Dart public package registry.
+publish_to: 'none'
+# Flutter maps the version and build number to the Android and iOS metadata.
+version: 0.1.0+1
+
+environment:
+  # The scaffold targets Dart 3.14 and compatible later Dart 3 releases.
+  sdk: ^3.14.0
+
+dependencies:
+  # Flutter supplies the core widget framework and platform services.
+  flutter:
+    sdk: flutter
+  # The Flutter 3.50 template uses this package for standard Material widgets.
+  material_ui: ^1.1.0
+
+dev_dependencies:
+  # flutter_test supplies the simulated widget environment for automated tests.
+  flutter_test:
+    sdk: flutter
+  # Shared analyzer rules surface common mistakes during development.
+  flutter_lints: ^6.0.0
+
+flutter:
+  # Bundle the Material icon font for standard controls that use it.
+  uses-material-design: true
