@@ -1,3 +1,5 @@
+// Services supplies MethodChannel and the exceptions returned across it.
+import 'package:flutter/services.dart';
 // The Flutter template's Material package supplies app, layout, and input widgets.
 import 'package:material_ui/material_ui.dart';
 
@@ -37,9 +39,98 @@ class _MessageScreenState extends State<MessageScreen> {
   // The same controller will let the native message handler replace the text.
   final _messageController = TextEditingController();
 
+  // Each native view gets its own channel, even if views share a factory type.
+  MethodChannel? _nativeChannel;
+  // Readiness controls the Flutter button and follows the native acknowledgement.
+  bool _nativeReady = false;
+
+  Future<void> _connectNativeView(int viewId) async {
+    // A late creation callback must not register a handler after disposal.
+    if (!mounted) return;
+    final channel = MethodChannel('${NativePlatformView.viewType}/$viewId');
+    if (_nativeChannel?.name == channel.name) return;
+
+    // If the view is replaced, disconnect the old handler before using its ID.
+    _nativeChannel?.setMethodCallHandler(null);
+    _nativeChannel = channel;
+    if (_nativeReady) setState(() => _nativeReady = false);
+
+    // Register Dart's receiver first. The native button can send immediately
+    // after initialize, so this ordering avoids losing the first submission.
+    channel.setMethodCallHandler(
+      (call) => _receiveNativeMessage(channel, call),
+    );
+    final ready = await _invokeNative(channel, 'initialize');
+    if (ready && mounted && identical(_nativeChannel, channel)) {
+      // Rebuild the button while the AndroidView remains in the same tree slot.
+      setState(() => _nativeReady = true);
+    }
+  }
+
+  Future<void> _receiveNativeMessage(
+    MethodChannel channel,
+    MethodCall call,
+  ) async {
+    // MissingPluginException tells the caller the requested method is unknown.
+    if (call.method != 'onMessageSubmitted') {
+      throw MissingPluginException(call.method);
+    }
+    if (!mounted || !identical(_nativeChannel, channel)) {
+      throw PlatformException(code: 'view_unavailable');
+    }
+    final message = call.arguments;
+    if (message is! String) {
+      throw PlatformException(
+        code: 'invalid_arguments',
+        message: 'onMessageSubmitted expects a String.',
+      );
+    }
+
+    // Assign the whole editing value to replace text and clear any old
+    // composing range. Place the caret after the received text.
+    _messageController.value = TextEditingValue(
+      text: message,
+      selection: TextSelection.collapsed(offset: message.length),
+    );
+  }
+
+  Future<void> _sendToNative() async {
+    final channel = _nativeChannel;
+    if (channel == null || !_nativeReady) return;
+    // Read the field at the moment of the tap, including empty strings.
+    await _invokeNative(channel, 'setMessage', _messageController.text);
+  }
+
+  // invokeMethod returns a Future that completes when the native handler replies.
+  // Both Android methods acknowledge success with null.
+  Future<bool> _invokeNative(
+    MethodChannel channel,
+    String method, [
+    String? message,
+  ]) async {
+    try {
+      await channel.invokeMethod<void>(method, message);
+      return true;
+    } on PlatformException catch (error) {
+      _showChannelError(channel, error.message ?? error.code);
+    } on MissingPluginException {
+      _showChannelError(channel, 'The native message handler is unavailable.');
+    }
+    return false;
+  }
+
+  void _showChannelError(MethodChannel channel, String message) {
+    // An asynchronous error from a previous view must not update this screen.
+    if (!mounted || !identical(_nativeChannel, channel)) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   void dispose() {
-    // Release the controller and its listeners when this screen is removed.
+    // Unregister the handler before releasing the controller it updates.
+    _nativeChannel?.setMethodCallHandler(null);
+    _nativeChannel = null;
     _messageController.dispose();
     super.dispose();
   }
@@ -78,13 +169,13 @@ class _MessageScreenState extends State<MessageScreen> {
                 keyboardType: TextInputType.multiline,
               ),
               const SizedBox(height: 12),
-              // A null callback disables the button until a native receiver
-              // exists. The channel phase will supply the send callback.
-              const FilledButton(
-                onPressed: null,
-                child: Text('Send to Native'),
+              // A null callback keeps the button disabled until both sides
+              // of the current Platform View channel are ready.
+              FilledButton(
+                onPressed: _nativeReady ? _sendToNative : null,
+                child: const Text('Send to Native'),
               ),
-              const NativePlatformView(),
+              NativePlatformView(onPlatformViewCreated: _connectNativeView),
             ],
           ),
         ),

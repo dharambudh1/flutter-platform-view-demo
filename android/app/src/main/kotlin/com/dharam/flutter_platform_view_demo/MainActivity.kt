@@ -15,9 +15,13 @@ class MainActivity : FlutterActivity() {
         // The platform views controller handles native view requests from Flutter.
         // Its registry maps a type string to the factory that can create that view.
         val registry = flutterEngine.platformViewsController.registry
+        // DartExecutor runs the app's Dart code. Its BinaryMessenger carries
+        // encoded messages between Dart and the Android embedding on this engine.
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        val factory = NativeViewFactory(messenger)
         // The registry returns false if this type already has a factory. Fail at
         // startup on a duplicate so the engine cannot silently use a different one.
-        check(registry.registerViewFactory(NativeViewFactory.VIEW_TYPE, NativeViewFactory())) {
+        check(registry.registerViewFactory(NativeViewFactory.VIEW_TYPE, factory)) {
             "Platform View type already registered: ${NativeViewFactory.VIEW_TYPE}"
         }
     }
