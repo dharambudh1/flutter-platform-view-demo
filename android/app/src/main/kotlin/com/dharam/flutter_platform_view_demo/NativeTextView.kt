@@ -17,8 +17,13 @@ import android.widget.TextView
 import io.flutter.plugin.platform.PlatformView
 import kotlin.math.roundToInt
 
-/** Owns the Android view hierarchy for one Platform View instance. */
-class NativeTextView(context: Context) : PlatformView {
+/**
+ * Owns the Android view hierarchy for one Platform View instance.
+ *
+ * @param context supplies Android resources and the widget theme.
+ * @param initialMessage contains the text decoded by the view factory.
+ */
+class NativeTextView(context: Context, initialMessage: String) : PlatformView {
     // A vertical LinearLayout stacks its children in the order they are added.
     // Every child uses the Context supplied by the engine through NativeViewFactory.
     private val root = LinearLayout(context).apply {
@@ -38,6 +43,8 @@ class NativeTextView(context: Context) : PlatformView {
             // Grow up to three lines. Longer input scrolls within the field.
             minLines = 1
             maxLines = 3
+            // Seed the existing editable field once, while constructing the view.
+            setText(initialMessage)
         }
         addView(messageField, context.rowLayout(topMarginDp = 8))
 

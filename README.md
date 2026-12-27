@@ -9,6 +9,7 @@ A standard Flutter app for learning how to embed a native Android View or iOS UI
 - [Project structure](#project-structure)
 - [Android factory registration](#android-factory-registration)
 - [Android view embedding](#android-view-embedding)
+- [Creation parameters](#creation-parameters)
 - [Setup](#setup)
 - [Verification](#verification)
 - [References and related project](#references-and-related-project)
@@ -21,9 +22,10 @@ A standard Flutter app for learning how to embed a native Android View or iOS UI
 | Flutter message field | Implemented and covered by a widget test |
 | Android native view | Kotlin view and registered factory embedded below the Flutter controls with `AndroidView`. |
 | iOS native view registration and embedding | Planned |
-| Creation parameters and bidirectional communication | Planned |
+| Creation parameters | Android starts with `Hello from Flutter`. iOS support is planned. |
+| Bidirectional communication | Planned |
 
-On Android, the screen shows the Flutter controls and a native Android text field below a divider. Both send buttons are disabled until the runtime communication phase. The iOS screen currently shows the Flutter controls.
+On Android, the screen shows the Flutter controls and a native Android text field initialized with `Hello from Flutter`. The user can edit both fields independently. Both send buttons are disabled until the runtime communication phase. The iOS screen currently shows the Flutter controls.
 
 ## Platform Views and Add-to-App
 
@@ -89,11 +91,11 @@ flutter_platform_view_demo/
 | File | Responsibility |
 | --- | --- |
 | `lib/main.dart` | Starts Flutter and defines the single message screen. The screen's state owns and disposes its `TextEditingController`. |
-| `lib/native_platform_view.dart` | Selects the supported platform and reserves finite space for the native view. |
-| `test/widget_test.dart` | Checks the Android view creation request and layout bounds using a simulated engine response. It also checks multiline Unicode input and the disabled Flutter send action. |
+| `lib/native_platform_view.dart` | Selects the supported platform, reserves finite space for the native view, and supplies its initial message. |
+| `test/widget_test.dart` | Checks the Android view creation request, encoded initial message, and layout bounds using a simulated engine response. It also checks multiline Unicode input and the disabled Flutter send action. |
 | `MainActivity.kt` | Hosts Flutter with `FlutterActivity` and registers the Android factory on the activity's engine. |
 | `NativeTextView.kt` | Owns a vertical `LinearLayout` with a `TextView`, multiline `EditText`, and `Button`. Its `getView()` method returns the same root throughout the instance's lifetime. Sending stays disabled until a Dart method handler can receive the message. |
-| `NativeViewFactory.kt` | Defines the view type, selects the creation-argument codec, and creates one `NativeTextView` per request. |
+| `NativeViewFactory.kt` | Defines the view type, selects the creation-argument codec, and passes the decoded initial message to each new `NativeTextView`. |
 | `AndroidManifest.xml` | Declares the launcher activity and requests window resizing for the soft keyboard. |
 | `android/settings.gradle.kts` and `android/app/build.gradle.kts` | Locate the Flutter Gradle plugin, declare the Android app, and set its SDK and JVM options. The wrapper properties pin Gradle. |
 | `AppDelegate.swift` and `SceneDelegate.swift` | Use the template's Flutter application and scene lifecycle. The app delegate registers generated plugins when Flutter initializes the implicit engine. |
@@ -118,7 +120,7 @@ flowchart TD
     Result -->|No| Failure["Report duplicate type at startup"]
 ```
 
-Registration records how the engine can build a view. Creation happens when Dart's `AndroidView` requests that type. The engine resolves the factory and passes it an Android `Context`, a numeric `viewId`, and any decoded creation arguments. The type identifies the factory, while the numeric ID identifies one view instance. The factory is configured with `StandardMessageCodec` and currently uses the context to build `NativeTextView`. [Android factory API](https://api.flutter.dev/javadoc/io/flutter/plugin/platform/PlatformViewFactory.html)
+Registration records how the engine can build a view. Creation happens when Dart's `AndroidView` requests that type. The engine resolves the factory and passes it an Android `Context`, a numeric `viewId`, and any decoded creation arguments. The type identifies the factory, while the numeric ID identifies one view instance. [Android factory API](https://api.flutter.dev/javadoc/io/flutter/plugin/platform/PlatformViewFactory.html)
 
 ## Android view embedding
 
@@ -127,6 +129,26 @@ Registration records how the engine can build a view. Creation happens when Dart
 The screen uses a vertical scroll view so the controls remain reachable when the keyboard reduces the viewport. A `SizedBox` gives the native view a height of 220 logical pixels and the width available in the screen's content area. These bounds matter because the scrolling axis would otherwise offer unlimited height. With the default gesture recognizers, Flutter can claim a vertical drag for scrolling and forward unclaimed taps to the native controls. [AndroidView constraints and gesture behavior](https://api.flutter.dev/flutter/widgets/AndroidView-class.html)
 
 This project uses the default `AndroidView` composition path. Flutter 3.50's `initAndroidView` attempts Texture Layer Hybrid Composition (TLHC) and can fall back to Virtual Display when needed. TLHC lets Flutter composite the native view output as a texture. The simple `LinearLayout` and text controls fit this path without custom controller or composition setup. [Flutter Android composition guide](https://docs.flutter.dev/platform-integration/android/platform-views)
+
+## Creation parameters
+
+`creationParams` provides configuration when Flutter asks the native factory to create a view. This demo supplies a map with one key, `initialMessage`. The Dart `StandardMessageCodec` encodes the map as binary data. Android uses the matching factory codec to decode that payload into a map with a string value before calling `create()`. The codec supports null, booleans, numbers, strings, typed buffers such as byte arrays, and lists and maps of supported values. [StandardMessageCodec types and mappings](https://api.flutter.dev/flutter/services/StandardMessageCodec-class.html)
+
+```mermaid
+sequenceDiagram
+    participant Dart as AndroidView in Flutter
+    participant Engine as Flutter Android embedding
+    participant Factory as NativeViewFactory
+    participant View as NativeTextView
+    Dart->>Engine: Request view with encoded initialMessage
+    Engine->>Engine: Decode with the registered factory codec
+    Engine->>Factory: create(context, viewId, args)
+    Factory->>View: Construct with decoded message
+    View->>View: Populate the native EditText
+    Factory-->>Engine: Return the PlatformView
+```
+
+The factory checks that the arguments are a map and that `initialMessage` is a string. A missing key or an invalid value produces an empty field. A supplied empty string is accepted as-is. Each new view applies the starter text during construction. Once that instance exists, user edits stay in its field through ordinary Flutter rebuilds. Continuous updates will use `MethodChannel`, which calls into an already-created view. [AndroidView creation parameters](https://api.flutter.dev/flutter/widgets/AndroidView/creationParams.html)
 
 ## Setup
 
@@ -180,13 +202,14 @@ flutter test --no-pub --reporter expanded
 | Check | Result |
 | --- | --- |
 | Static analysis | Passed with no issues |
-| Flutter widget test | Passed for the registered type, finite view bounds, multiline Unicode input, and the disabled send action. |
+| Flutter widget test | Passed for the registered type, decoded creation payload, finite view bounds, multiline Unicode input, and the disabled send action. |
 | Android factory registration | The app built and launched with the startup registration check enabled. |
 | Android 17, API 37 emulator | Both sections rendered together. Both fields accepted independent text, and tapping the native field moved focus to it with the soft keyboard shown. Tapping the disabled native button left both fields unchanged. The engine logged view-hierarchy hosting with the SurfaceProducer backend. |
+| Android creation parameters | A cold launch showed `Hello from Flutter` in the native field and an empty Flutter field. The native field accepted an edit and kept it when focus moved to Flutter. Missing and malformed payloads were not exercised on the emulator. |
 | iPhone 18 Pro simulator, iOS 27.3 | Built and launched. The Flutter field and disabled send button rendered. Interactive keyboard and focus checks are pending. |
-| Creation parameters and MethodChannel | Verification begins when those features are implemented. |
+| MethodChannel | Verification begins when runtime communication is implemented. |
 
-For a manual starter check, enter text in the Flutter field. On Android, confirm the native section appears on the same screen and enter text in its field as well. Both send buttons stay disabled until the communication channel is implemented. If Flutter cannot list the Android targets, run `adb devices -l` to check the ADB connection. On macOS, use `xcrun simctl list devices available` to check which iOS simulators are available.
+For a manual starter check, enter text in the Flutter field. On Android, start a fresh app instance, confirm the native field already shows `Hello from Flutter`, and replace it with your own text. Both send buttons stay disabled until the communication channel is implemented. If Flutter cannot list the Android targets, run `adb devices -l` to check the ADB connection. On macOS, use `xcrun simctl list devices available` to check which iOS simulators are available.
 
 ## References and related project
 

@@ -18,9 +18,12 @@ class NativeViewFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
 
     // Flutter assigns viewId to identify this individual instance. The type string
     // identifies the kind of view and can be shared by multiple instances.
-    // args is the decoded creation data, or null when Dart supplies none.
-    // This milestone only constructs the UI. Later phases read args and use viewId
-    // to give the instance its own communication channel.
-    override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
-        NativeTextView(context)
+    // Use viewId when the instance gets its own communication channel.
+    override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+        // The engine already decoded args using the factory's codec. Either safe
+        // cast can return null if the map or string is absent or a different type.
+        // An empty string is a valid value. Missing or invalid data starts blank.
+        val initialMessage = (args as? Map<*, *>)?.get("initialMessage") as? String ?: ""
+        return NativeTextView(context, initialMessage)
+    }
 }

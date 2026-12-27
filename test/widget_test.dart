@@ -1,4 +1,4 @@
-// The system channel carries Flutter's built-in Platform View requests.
+// Services supplies the Platform View system channel, codec, and byte types.
 import 'package:flutter/services.dart';
 // flutter_test runs and interacts with widgets without launching a device.
 import 'package:flutter_test/flutter_test.dart';
@@ -45,10 +45,16 @@ void main() {
     // Confirm the embedding sends the registered key and provides finite bounds.
     expect(find.text('Native UI'), findsOneWidget);
     expect(find.byType(AndroidView), findsOneWidget);
+    final request = creationRequests.single;
     expect(
-      creationRequests.single['viewType'],
+      request['viewType'],
       'com.dharam.platform_view_demo/native_text_view',
     );
+    // Decode the payload just as Android does and verify the initial message.
+    final params = ByteData.sublistView(request['params'] as Uint8List);
+    expect(const StandardMessageCodec().decodeMessage(params), {
+      'initialMessage': 'Hello from Flutter',
+    });
     final bounds = tester.getSize(find.byType(AndroidView));
     expect(bounds.width.isFinite && bounds.width > 0, isTrue);
     expect(bounds.height.isFinite && bounds.height > 0, isTrue);

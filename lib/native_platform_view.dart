@@ -1,5 +1,7 @@
 // Flutter's platform detection is also configurable in widget tests.
 import 'package:flutter/foundation.dart';
+// The codec turns the initial Dart values into bytes the factory can decode.
+import 'package:flutter/services.dart';
 // Material supplies the section heading and divider. AndroidView comes from Flutter.
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +11,12 @@ class NativePlatformView extends StatelessWidget {
 
   // This is the factory lookup key registered by Android's NativeViewFactory.
   static const _viewType = 'com.dharam.platform_view_demo/native_text_view';
+
+  // Flutter sends this map when the engine creates a native view. The text
+  // belongs to the new native field after creation and can be edited there.
+  static const _creationParams = <String, Object?>{
+    'initialMessage': 'Hello from Flutter',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +41,12 @@ class NativePlatformView extends StatelessWidget {
           // AndroidView requests this view type from the engine and displays
           // the returned Android view. Its default gesture handling lets native
           // controls receive taps while the outer scroll view handles drags.
-          child: AndroidView(viewType: _viewType),
+          child: AndroidView(
+            viewType: _viewType,
+            creationParams: _creationParams,
+            // The native factory must use the same codec to read this map.
+            creationParamsCodec: StandardMessageCodec(),
+          ),
         ),
       ],
     );
