@@ -1,21 +1,23 @@
 plugins {
     id("com.android.application")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    // Apply Flutter after the Android application plugin so it can configure the app.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
 android {
+    // The namespace determines where Android generates its resource helpers.
     namespace = "com.dharam.flutter_platform_view_demo"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
+    // Compile Java and Kotlin to compatible JVM bytecode targets.
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // Android uses this ID to install and launch the application.
         applicationId = "com.dharam.flutter_platform_view_demo"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -45,5 +47,6 @@ kotlin {
 }
 
 flutter {
+    // The Dart application root is two directories above android/app.
     source = "../.."
 }

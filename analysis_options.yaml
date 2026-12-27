@@ -1,6 +1,9 @@
+# Use the Flutter team's default lint rules for the Dart app and widget tests.
 include: package:flutter_lints/flutter.yaml
 
 analyzer:
+  # Android and iOS sources use Gradle and Xcode. Keep their generated files
+  # and Flutter build output out of the Dart analyzer.
   exclude:
     - build/**
     - android/**
