@@ -1,6 +1,9 @@
 // The Flutter template's Material package supplies app, layout, and input widgets.
 import 'package:material_ui/material_ui.dart';
 
+// This section embeds a native view when the current platform supports it.
+import 'native_platform_view.dart';
+
 // Dart starts here. runApp attaches the root widget to Flutter's widget tree.
 void main() {
   runApp(const MainApp());
@@ -54,7 +57,7 @@ class _MessageScreenState extends State<MessageScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // The heading identifies the Flutter half of the eventual demo.
+              // The heading separates the Flutter controls from the native section.
               Text(
                 'Flutter UI',
                 style: Theme.of(context).textTheme.titleMedium,
@@ -81,6 +84,7 @@ class _MessageScreenState extends State<MessageScreen> {
                 onPressed: null,
                 child: Text('Send to Native'),
               ),
+              const NativePlatformView(),
             ],
           ),
         ),
