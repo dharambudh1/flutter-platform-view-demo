@@ -8,7 +8,9 @@ A standard Flutter app for learning how to embed a native Android View or iOS UI
 - [Platform Views and Add-to-App](#platform-views-and-add-to-app)
 - [Project structure](#project-structure)
 - [Android factory registration](#android-factory-registration)
+- [iOS factory registration](#ios-factory-registration)
 - [Android view embedding](#android-view-embedding)
+- [iOS view embedding](#ios-view-embedding)
 - [Creation parameters](#creation-parameters)
 - [Runtime communication](#runtime-communication)
 - [Setup](#setup)
@@ -22,11 +24,11 @@ A standard Flutter app for learning how to embed a native Android View or iOS UI
 | Android and iOS app scaffold | Built and launched on both platforms |
 | Flutter message field | Implemented and covered by a widget test |
 | Android native view | Kotlin view and registered factory embedded below the Flutter controls with `AndroidView`. |
-| iOS native view registration and embedding | Planned |
+| iOS native view | UIKit view and registered Swift factory embedded below the Flutter controls with `UiKitView`. |
 | Creation parameters | Android starts with `Hello from Flutter`. iOS support is planned. |
 | Bidirectional communication | Implemented on Android. iOS support is planned. |
 
-On Android, the screen shows the Flutter controls and a native Android text field initialized with `Hello from Flutter`. Either send button replaces the text in the other field after the channel is ready. The iOS screen currently shows the Flutter controls.
+Both platforms show the Flutter and native controls on the same screen. On Android, the native field starts with `Hello from Flutter`, and either send button replaces the text in the other field after the channel is ready. The iOS fields start empty, and the iOS send buttons stay disabled until runtime communication is connected.
 
 ## Platform Views and Add-to-App
 
@@ -73,8 +75,10 @@ flutter_platform_view_demo/
 ├── ios/
 │   ├── Runner/
 │   │   ├── AppDelegate.swift
-│   │   ├── SceneDelegate.swift
-│   │   └── Info.plist
+│   │   ├── Info.plist
+│   │   ├── NativeTextView.swift
+│   │   ├── NativeViewFactory.swift
+│   │   └── SceneDelegate.swift
 │   └── Runner.xcodeproj/
 │       └── project.pbxproj
 ├── lib/
@@ -92,19 +96,21 @@ flutter_platform_view_demo/
 | File | Responsibility |
 | --- | --- |
 | `lib/main.dart` | Starts Flutter and defines the single message screen. The screen's state owns its `TextEditingController` and the Dart side of the active view channel. |
-| `lib/native_platform_view.dart` | Selects the supported platform, reserves finite space for the native view, and supplies its initial message. |
-| `test/widget_test.dart` | Simulates the Android engine and checks the creation request, view bounds, channel readiness, text exchange, error replies, and Dart handler cleanup. |
+| `lib/native_platform_view.dart` | Selects `AndroidView` or `UiKitView`, reserves finite space for the native view, and supplies Android's initial message. |
+| `test/widget_test.dart` | Simulates each platform's creation request and checks view bounds. The Android case also covers channel readiness, text exchange, error replies, and Dart handler cleanup. |
 | `MainActivity.kt` | Hosts Flutter with `FlutterActivity`, gets the engine's messenger, and registers the Android factory. |
 | `NativeTextView.kt` | Owns the native Android controls and handles runtime messages for that view. Its `getView()` returns the same root throughout the instance's lifetime. |
 | `NativeViewFactory.kt` | Defines the view type and creation codec and supplies the initial message and view-specific channel to each new `NativeTextView`. |
 | `AndroidManifest.xml` | Declares the launcher activity and requests window resizing for the soft keyboard. |
 | `android/settings.gradle.kts` and `android/app/build.gradle.kts` | Locate the Flutter Gradle plugin, declare the Android app, and set its SDK and JVM options. The wrapper properties pin Gradle. |
-| `AppDelegate.swift` and `SceneDelegate.swift` | Use the template's Flutter application and scene lifecycle. The app delegate registers generated plugins when Flutter initializes the implicit engine. |
+| `AppDelegate.swift` and `SceneDelegate.swift` | Use the template's Flutter application and scene lifecycle. The app delegate registers generated plugins and the UIKit view factory when Flutter initializes the implicit engine. |
+| `NativeTextView.swift` | Implements `FlutterPlatformView`. Its root `UIView` contains a vertical `UIStackView` with a `UILabel`, a single-line `UITextField`, and a `UIButton`. Auto Layout positions the controls inside the root. Sending stays disabled until the iOS channel is connected. |
+| `NativeViewFactory.swift` | Implements `FlutterPlatformViewFactory`. It accepts the frame, instance ID, and optional arguments supplied by Flutter and constructs the UIKit view. |
 | `Info.plist` and `project.pbxproj` | Configure the iOS app and scene lifecycle, bundle identifier, and deployment target. |
 | `pubspec.yaml` and `pubspec.lock` | Declare the SDK and dependencies and record their resolved versions. Retain the lockfile to reproduce dependency resolution. |
 | `analysis_options.yaml` | Enables the Flutter lint rules and leaves build output and native sources to their own tooling. |
 
-The Dart sources, Kotlin and Swift entry points, and platform build settings are editable project files. Flutter regenerates machine-specific files such as `android/local.properties`, `ios/Flutter/Generated.xcconfig`, and `.dart_tool/package_config.json` from the local environment and project configuration.
+The Dart sources, native sources, and platform build settings are editable project files. The Xcode project explicitly lists Swift files under the Runner target's **Compile Sources** build phase. Adding a file to the Runner directory also requires adding it to that target. Flutter regenerates machine-specific files such as `android/local.properties`, `ios/Flutter/Generated.xcconfig`, and `.dart_tool/package_config.json` from the local environment and project configuration.
 
 ## Android factory registration
 
@@ -123,6 +129,21 @@ flowchart TD
 
 Registration records how the engine can build a view. Creation happens when Dart's `AndroidView` requests that type. The engine resolves the factory and passes it an Android `Context`, a numeric `viewId`, and any decoded creation arguments. The type identifies the factory, while the numeric ID identifies one view instance. [Android factory API](https://api.flutter.dev/javadoc/io/flutter/plugin/platform/PlatformViewFactory.html)
 
+## iOS factory registration
+
+Runner uses the template's `UIScene` lifecycle, with `SceneDelegate` inheriting from `FlutterSceneDelegate`. The app delegate conforms to `FlutterImplicitEngineDelegate`. When the existing engine is initialized, Flutter calls `didInitializeImplicitFlutterEngine(_:)` and supplies a bridge to that engine's plugin registry. Runner registers generated plugins first, then requests a `FlutterPluginRegistrar` and registers `NativeViewFactory` under `com.dharam.platform_view_demo/native_text_view`. The registrar's plugin key identifies Runner's registration entry. The view type string is the key Dart will use to request view creation. [Flutter UIScene lifecycle guide](https://docs.flutter.dev/release/breaking-changes/uiscenedelegate) · [iOS Platform View guide](https://docs.flutter.dev/platform-integration/ios/platform-views)
+
+```mermaid
+flowchart TD
+    Start["Runner starts under the UIScene lifecycle"] --> Engine["Flutter initializes its implicit engine"]
+    Engine --> Hook["AppDelegate receives the engine bridge"]
+    Hook --> Plugins["Register generated plugins"]
+    Plugins --> Registrar["Obtain the native view registrar"]
+    Registrar --> Register["Register NativeViewFactory under the shared view type"]
+```
+
+When Flutter requests the type through `UiKitView`, the engine calls `create(withFrame:viewIdentifier:arguments:)`. The frame is the starting rectangle, the ID identifies the new instance, and the optional arguments carry creation data. The factory currently uses the frame to construct `NativeTextView`, whose `view()` method returns the UIKit root that Flutter embeds. [FlutterPlatformViewFactory API](https://api.flutter.dev/ios-embedder/protocol_flutter_platform_view_factory-p.html)
+
 ## Android view embedding
 
 `NativePlatformView` checks the current platform and adds an `AndroidView` on Android. Flutter assigns an instance ID and sends the creation request once the view has a size. The engine resolves the type through the registry, invokes `NativeViewFactory.create()`, and embeds the Android root returned by `NativeTextView.getView()`. [AndroidView widget](https://api.flutter.dev/flutter/widgets/AndroidView-class.html)
@@ -130,6 +151,12 @@ Registration records how the engine can build a view. Creation happens when Dart
 The screen uses a vertical scroll view so the controls remain reachable when the keyboard reduces the viewport. A `SizedBox` gives the native view a height of 220 logical pixels and the width available in the screen's content area. These bounds matter because the scrolling axis would otherwise offer unlimited height. With the default gesture recognizers, Flutter can claim a vertical drag for scrolling and forward unclaimed taps to the native controls. [AndroidView constraints and gesture behavior](https://api.flutter.dev/flutter/widgets/AndroidView-class.html)
 
 This project uses the default `AndroidView` composition path. Flutter 3.50's `initAndroidView` attempts Texture Layer Hybrid Composition (TLHC) and can fall back to Virtual Display when needed. TLHC lets Flutter composite the native view output as a texture. The simple `LinearLayout` and text controls fit this path without custom controller or composition setup. [Flutter Android composition guide](https://docs.flutter.dev/platform-integration/android/platform-views)
+
+## iOS view embedding
+
+On iOS, `NativePlatformView` selects `UiKitView` with the same registered type string and reuses the same bounded slot below the Flutter controls. The engine resolves the Swift factory asynchronously and integrates the returned root `UIView` into the iOS view hierarchy. Flutter calls this approach hybrid composition on iOS. The native view retains its UIKit controls and layout while Flutter lays out the surrounding screen. [UiKitView widget](https://api.flutter.dev/flutter/widgets/UiKitView-class.html) · [iOS composition guide](https://docs.flutter.dev/platform-integration/ios/platform-views)
+
+`NativeTextView` pins the vertical stack to the top and sides of the root using Auto Layout. The label wraps when space is tight. The `UITextField` uses UIKit's single-line editor. UIKit is ready to receive taps after the view is embedded, and the outer Flutter scroll view can expose controls when the keyboard reduces the available height.
 
 ## Creation parameters
 
@@ -250,14 +277,14 @@ flutter test --no-pub --reporter expanded
 | Check | Result |
 | --- | --- |
 | Static analysis | Passed with no issues |
-| Flutter widget test | Passed for the registered type, creation payload, finite bounds, readiness ordering, both directions with multiline Unicode and empty input, invalid and unknown calls to Dart, outbound error reporting, and Dart handler cleanup. |
+| Flutter widget tests | Passed for both registered view creation requests and finite bounds. The Android case also covered the creation payload, readiness, two-way Unicode and empty input, error cases, and Dart handler cleanup. |
 | Android factory registration | The app built and launched with the startup registration check enabled. |
 | Android 17, API 37 emulator | Both sections rendered together. Both fields accepted independent text, and tapping the native field moved focus to it with the soft keyboard shown. Tapping the disabled native button left both fields unchanged. The engine logged view-hierarchy hosting with the SurfaceProducer backend. |
 | Android creation parameters | A cold launch showed `Hello from Flutter` in the native field and an empty Flutter field. The native field accepted an edit and kept it when focus moved to Flutter. Missing and malformed payloads were not exercised on the emulator. |
-| iPhone 18 Pro simulator, iOS 27.3 | Built and launched. The Flutter field and disabled send button rendered. Interactive keyboard and focus checks are pending. |
+| iPhone 18 Pro simulator, iOS 27.3 | Runner built and launched. A capture showed both sections together. A local XCTest UI check tapped the native field, showed the soft keyboard, entered text, and confirmed the native send button was disabled. This check used a temporary harness under the ignored build directory. |
 | Android MethodChannel | Repeated sends passed in both directions on the Android 17 emulator with the soft keyboard open. Cases included the two Hello messages, empty messages clearing the receiving field, and multiline text with punctuation. Unicode transport and error replies were exercised in the Dart widget test. Native disposal and malformed calls to the Android handler remain unverified. |
 
-On Android, start a fresh app instance and confirm the native field already shows `Hello from Flutter`. Enter a different message in Flutter and tap **Send to Native**, then edit the native field and tap **Send to Flutter**. Repeat with a blank input to confirm you can clear either field. If Flutter cannot list the Android targets, run `adb devices -l` to check the ADB connection. On macOS, use `xcrun simctl list devices available` to check which iOS simulators are available.
+On Android, start a fresh app instance and confirm the native field already shows `Hello from Flutter`. Enter a different message in Flutter and tap **Send to Native**, then edit the native field and tap **Send to Flutter**. Repeat with a blank input to confirm you can clear either field. On iOS, confirm both sections appear, then tap the UIKit field and type with the soft keyboard. If Flutter cannot list the Android targets, run `adb devices -l` to check the ADB connection. On macOS, use `xcrun simctl list devices available` to check which iOS simulators are available.
 
 ## References and related project
 

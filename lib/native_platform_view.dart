@@ -2,14 +2,14 @@
 import 'package:flutter/foundation.dart';
 // The codec turns the initial Dart values into bytes the factory can decode.
 import 'package:flutter/services.dart';
-// Material supplies the section heading and divider. AndroidView comes from Flutter.
+// Flutter supplies the platform widgets. Material styles the section heading.
 import 'package:material_ui/material_ui.dart';
 
 /// Reserves a section of the Flutter screen for the real native controls.
 class NativePlatformView extends StatelessWidget {
   const NativePlatformView({super.key, required this.onPlatformViewCreated});
 
-  // This is the factory lookup key registered by Android's NativeViewFactory.
+  // Both native factories register this same lookup key with their engine.
   static const viewType = 'com.dharam.platform_view_demo/native_text_view';
 
   // Flutter reports the numeric instance ID here once the platform view exists.
@@ -23,11 +23,24 @@ class NativePlatformView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Only Android has a factory in this milestone. On other targets this
-    // section takes up no space and sends no platform view creation request.
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return const SizedBox.shrink();
-    }
+    // The browser can report Android or iOS as its host, so exclude web first.
+    if (kIsWeb) return const SizedBox.shrink();
+
+    // Each platform widget requests the type from the current native engine.
+    // Its default gesture handling forwards unclaimed taps to the native view.
+    final platformView = switch (defaultTargetPlatform) {
+      TargetPlatform.android => AndroidView(
+        viewType: viewType,
+        creationParams: _creationParams,
+        creationParamsCodec: const StandardMessageCodec(),
+        onPlatformViewCreated: onPlatformViewCreated,
+      ),
+      // iOS will use the creation parameters and channel when its factory
+      // supports them. UiKitView currently creates just the UIKit controls.
+      TargetPlatform.iOS => const UiKitView(viewType: viewType),
+      _ => null,
+    };
+    if (platformView == null) return const SizedBox.shrink();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -36,22 +49,9 @@ class NativePlatformView extends StatelessWidget {
         const Divider(),
         Text('Native UI', style: Theme.of(context).textTheme.titleMedium),
         // The scroll view offers unbounded vertical space to its children.
-        // AndroidView needs finite dimensions to size the native view. Let it
-        // fill the available width and give it room for the multiline input.
-        SizedBox(
-          width: double.infinity,
-          height: 220,
-          // AndroidView requests this view type from the engine and displays
-          // the returned Android view. Its default gesture handling lets native
-          // controls receive taps while the outer scroll view handles drags.
-          child: AndroidView(
-            viewType: viewType,
-            creationParams: _creationParams,
-            // The native factory must use the same codec to read this map.
-            creationParamsCodec: const StandardMessageCodec(),
-            onPlatformViewCreated: onPlatformViewCreated,
-          ),
-        ),
+        // Both platform widgets need finite dimensions. Use the available
+        // width and a height that leaves room for the controls.
+        SizedBox(width: double.infinity, height: 220, child: platformView),
       ],
     );
   }

@@ -1,7 +1,7 @@
 // A Completer lets the test control when Android acknowledges readiness.
 import 'dart:async';
 
-// Services supplies the Platform View system channel, codec, and byte types.
+// Services supplies the system channel, codec, and platform selection types.
 import 'package:flutter/services.dart';
 // flutter_test runs and interacts with widgets without launching a device.
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +11,39 @@ import 'package:flutter_platform_view_demo/main.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('The iOS screen requests a bounded UIKit view', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final creationRequests = <Map<Object?, Object?>>[];
+    // UIKit view creation acknowledges success without an Android texture ID.
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+      call,
+    ) async {
+      if (call.method == 'create') {
+        creationRequests.add(call.arguments as Map<Object?, Object?>);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(
+        SystemChannels.platform_views,
+        null,
+      ),
+    );
+
+    await tester.pumpWidget(const MainApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Flutter UI'), findsOneWidget);
+    expect(find.text('Native UI'), findsOneWidget);
+    expect(find.byType(AndroidView), findsNothing);
+    expect(
+      creationRequests.single['viewType'],
+      'com.dharam.platform_view_demo/native_text_view',
+    );
+    final bounds = tester.getSize(find.byType(UiKitView));
+    expect(bounds.width.isFinite && bounds.width > 0, isTrue);
+    expect(bounds.height.isFinite && bounds.height > 0, isTrue);
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
   testWidgets('The bounded Android view exchanges messages on its own channel', (
     tester,
   ) async {
