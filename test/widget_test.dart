@@ -35,10 +35,16 @@ void main() {
     expect(find.text('Flutter UI'), findsOneWidget);
     expect(find.text('Native UI'), findsOneWidget);
     expect(find.byType(AndroidView), findsNothing);
+    final request = creationRequests.single;
     expect(
-      creationRequests.single['viewType'],
+      request['viewType'],
       'com.dharam.platform_view_demo/native_text_view',
     );
+    // Verify that UIKit gets the same initialization payload as Android.
+    final params = ByteData.sublistView(request['params'] as Uint8List);
+    expect(const StandardMessageCodec().decodeMessage(params), {
+      'initialMessage': 'Hello from Flutter',
+    });
     final bounds = tester.getSize(find.byType(UiKitView));
     expect(bounds.width.isFinite && bounds.width > 0, isTrue);
     expect(bounds.height.isFinite && bounds.height > 0, isTrue);

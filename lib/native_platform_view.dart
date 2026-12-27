@@ -35,9 +35,13 @@ class NativePlatformView extends StatelessWidget {
         creationParamsCodec: const StandardMessageCodec(),
         onPlatformViewCreated: onPlatformViewCreated,
       ),
-      // iOS will use the creation parameters and channel when its factory
-      // supports them. UiKitView currently creates just the UIKit controls.
-      TargetPlatform.iOS => const UiKitView(viewType: viewType),
+      // Reuse the same initialization data on iOS. The iOS factory selects
+      // FlutterStandardMessageCodec to decode it.
+      TargetPlatform.iOS => const UiKitView(
+        viewType: viewType,
+        creationParams: _creationParams,
+        creationParamsCodec: StandardMessageCodec(),
+      ),
       _ => null,
     };
     if (platformView == null) return const SizedBox.shrink();

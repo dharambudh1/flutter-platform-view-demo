@@ -9,8 +9,8 @@ final class NativeTextView: NSObject, FlutterPlatformView {
   // Keep one root so the embedded controls retain their identity and contents.
   private let rootView: UIView
 
-  /// Creates the root using the rectangle supplied by Flutter's view factory.
-  init(frame: CGRect) {
+  /// Creates the root from the factory's rectangle and seeds the native text field.
+  init(frame: CGRect, initialMessage: String) {
     // A CGRect holds a position and size. The initial frame may be zero;
     // Flutter supplies the actual bounds when it lays out the Platform View.
     rootView = UIView(frame: frame)
@@ -30,6 +30,8 @@ final class NativeTextView: NSObject, FlutterPlatformView {
     messageField.borderStyle = .roundedRect
     messageField.font = UIFont.preferredFont(forTextStyle: .body)
     messageField.adjustsFontForContentSizeCategory = true
+    // Apply the initial value once, while constructing the editable control.
+    messageField.text = initialMessage
 
     let sendButton = UIButton(type: .system)
     sendButton.setTitle("Send to Flutter", for: .normal)

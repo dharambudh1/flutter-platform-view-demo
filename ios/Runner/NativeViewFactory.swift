@@ -11,12 +11,22 @@ final class NativeViewFactory: NSObject, FlutterPlatformViewFactory {
 
   // The engine calls this after looking up the factory by view type. It gives
   // the instance a numeric ID and can pass optional creation arguments.
-  // For now, only the initial frame determines how the view is constructed.
   func create(
     withFrame frame: CGRect,
     viewIdentifier viewId: Int64,
     arguments args: Any?
   ) -> FlutterPlatformView {
-    NativeTextView(frame: frame)
+    // Flutter has already decoded the arguments using the factory's codec.
+    // A conditional cast returns nil for absent or unexpected input types.
+    // The fallback keeps the editor usable with a blank value in either case.
+    let parameters = args as? [String: Any]
+    let initialMessage = parameters?["initialMessage"] as? String ?? ""
+    return NativeTextView(frame: frame, initialMessage: initialMessage)
+  }
+
+  // The engine asks the factory which codec decodes the incoming bytes.
+  // The returned Objective-C-compatible codec matches Dart's StandardMessageCodec.
+  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+    FlutterStandardMessageCodec.sharedInstance()
   }
 }
