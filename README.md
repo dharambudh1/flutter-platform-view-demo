@@ -4,7 +4,9 @@ A standard Flutter app for learning how to embed a native Android View or iOS UI
 
 ## Contents
 
+- [Features](#features)
 - [Project status](#project-status)
+- [App flow](#app-flow)
 - [Screenshots](#screenshots)
 - [Platform Views and Add-to-App](#platform-views-and-add-to-app)
 - [Project structure](#project-structure)
@@ -25,6 +27,14 @@ A standard Flutter app for learning how to embed a native Android View or iOS UI
 - [Scope and follow-up ideas](#scope-and-follow-up-ideas)
 - [References and related project](#references-and-related-project)
 
+## Features
+
+- One Flutter screen with editable Flutter and native fields visible together.
+- Real Android Views in Kotlin and UIKit controls in Swift.
+- A native field prefilled from `creationParams` on launch.
+- Bidirectional text exchange over a view-specific `MethodChannel`, including empty messages and Unicode.
+- Independent editor state and channel cleanup when the native view is removed.
+
 ## Project status
 
 | Milestone | Status |
@@ -36,12 +46,29 @@ A standard Flutter app for learning how to embed a native Android View or iOS UI
 | Creation parameters | Both native fields start with `Hello from Flutter`. |
 | Bidirectional communication | Implemented between Flutter and the native view on Android and iOS. |
 
-Both platforms show the Flutter and native controls on the same screen. The native field starts with `Hello from Flutter`. After the channel is ready, either send button replaces the text in the other field.
+Tested on the Android emulator and the iPhone simulator. See [Verification](#verification) for the device checks and widget test results.
 
-- One Flutter screen embeds real Android Views or UIKit controls.
-- A shared factory type identifies the native view. An instance ID identifies its runtime channel.
-- Creation parameters demonstrate one-time initialization, and method calls demonstrate repeated edits, empty messages, and Unicode.
-- Dart, Kotlin, and Swift own their respective controls and release their message handlers with the view's lifecycle.
+## App flow
+
+The same flow runs on Android and iOS. Both editors stay visible on one Flutter screen throughout the exchange.
+
+```mermaid
+flowchart TD
+    Launch(["Launch the Flutter app"]) --> Initial["Flutter field starts empty<br/>Native field starts with Hello from Flutter"]
+    Initial --> Ready{"Which field are you sending from?"}
+    Ready -->|"Flutter"| EditFlutter["Enter a message in the Flutter field"]
+    EditFlutter -->|"Tap Send to Native"| UpdateNative["The native field shows the Flutter message"]
+    Ready -->|"Native"| EditNative["Enter or edit a message in the native field"]
+    EditNative -->|"Tap Send to Flutter"| UpdateFlutter["The Flutter field shows the native message"]
+    UpdateNative --> Ready
+    UpdateFlutter --> Ready
+```
+
+1. **Launch.** The native field is prefilled with `Hello from Flutter`, and the Flutter field is empty.
+2. **Flutter to native.** Type in the Flutter field and tap **Send to Native**. The native field updates in place.
+3. **Native to Flutter.** Edit the native field and tap **Send to Flutter**. The Flutter field updates in place.
+
+Repeat in either direction. Sending an empty field clears the receiving field. The [screenshots below](#screenshots) show all three states, and [Runtime communication](#runtime-communication) traces the method calls that make the flow work.
 
 ## Screenshots
 
