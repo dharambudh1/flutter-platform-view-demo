@@ -32,6 +32,8 @@ import UIKit
 
     // Registration records the factory. The engine calls create only when
     // Dart requests a view with this exact type string.
-    registrar.register(NativeViewFactory(), withId: NativeViewFactory.viewType)
+    // The registrar's messenger exchanges encoded data with Dart on this engine.
+    let factory = NativeViewFactory(messenger: registrar.messenger())
+    registrar.register(factory, withId: NativeViewFactory.viewType)
   }
 }

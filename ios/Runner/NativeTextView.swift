@@ -8,12 +8,17 @@ import UIKit
 final class NativeTextView: NSObject, FlutterPlatformView {
   // Keep one root so the embedded controls retain their identity and contents.
   private let rootView: UIView
+  // Keep the controls that callbacks update and the channel specific to this view.
+  private let messageField = UITextField()
+  private let sendButton = UIButton(type: .system)
+  private let channel: FlutterMethodChannel
 
-  /// Creates the root from the factory's rectangle and seeds the native text field.
-  init(frame: CGRect, initialMessage: String) {
+  /// Creates the root, seeds the editor, and registers the per-view method handler.
+  init(frame: CGRect, initialMessage: String, channel: FlutterMethodChannel) {
     // A CGRect holds a position and size. The initial frame may be zero;
     // Flutter supplies the actual bounds when it lays out the Platform View.
     rootView = UIView(frame: frame)
+    self.channel = channel
     super.init()
 
     let instruction = UILabel()
@@ -24,7 +29,6 @@ final class NativeTextView: NSObject, FlutterPlatformView {
     instruction.adjustsFontForContentSizeCategory = true
 
     // UITextField is UIKit's standard single-line, editable text control.
-    let messageField = UITextField()
     messageField.placeholder = "Message"
     messageField.accessibilityLabel = "Native message"
     messageField.borderStyle = .roundedRect
@@ -33,10 +37,12 @@ final class NativeTextView: NSObject, FlutterPlatformView {
     // Apply the initial value once, while constructing the editable control.
     messageField.text = initialMessage
 
-    let sendButton = UIButton(type: .system)
     sendButton.setTitle("Send to Flutter", for: .normal)
-    // The native channel will enable this when Dart can receive a submission.
+    // Start disabled until Dart confirms that its receiver is listening.
     sendButton.isEnabled = false
+    // UIKit's target-action mechanism calls the selector on a completed tap.
+    // UIControl keeps a non-owning reference to the selector's target.
+    sendButton.addTarget(self, action: #selector(submitMessage), for: .touchUpInside)
 
     // The stack measures its children and arranges them vertically in order.
     let stack = UIStackView(arrangedSubviews: [instruction, messageField, sendButton])
@@ -59,6 +65,62 @@ final class NativeTextView: NSObject, FlutterPlatformView {
       messageField.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
       sendButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
     ])
+
+    // Register before the factory returns. The default iOS channel runs this
+    // handler on the main thread so it can edit UIKit controls directly.
+    // Capture self weakly because the messenger retains the handler closure.
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else {
+        result(FlutterError(code: "view_unavailable", message: nil, details: nil))
+        return
+      }
+      self.handleMethodCall(call, result: result)
+    }
+  }
+
+  private func handleMethodCall(_ call: FlutterMethodCall, result: FlutterResult) {
+    switch call.method {
+    case "initialize":
+      guard call.arguments == nil else {
+        result(FlutterError(code: "invalid_arguments", message: "initialize expects no arguments.", details: nil))
+        return
+      }
+      // Acknowledge readiness while preserving the text set by creationParams.
+      sendButton.isEnabled = true
+      result(nil)
+    case "setMessage":
+      guard let message = call.arguments as? String else {
+        result(FlutterError(code: "invalid_arguments", message: "setMessage expects a String.", details: nil))
+        return
+      }
+      // Replace the text in the existing editor and place its caret at the end.
+      messageField.text = message
+      let end = messageField.endOfDocument
+      messageField.selectedTextRange = messageField.textRange(from: end, to: end)
+      result(nil)
+    default:
+      // Flutter maps this sentinel to an unimplemented method reply.
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  // @objc exposes this Swift method to UIKit's selector-based target-action API.
+  @objc private func submitMessage() {
+    // UITextField.text is optional. Treat nil as an empty message.
+    channel.invokeMethod("onMessageSubmitted", arguments: messageField.text ?? "") { reply in
+      // This callback captures no view. Log failure codes without logging input.
+      if let error = reply as? FlutterError {
+        NSLog("NativeTextView: Dart rejected onMessageSubmitted (%@).", error.code)
+      } else if (reply as AnyObject?) === FlutterMethodNotImplemented {
+        NSLog("NativeTextView: Dart has no onMessageSubmitted handler.")
+      }
+    }
+  }
+
+  // ARC runs deinit when Flutter and any other owners release this instance.
+  // Removing the receiver stops delivery through the old view's channel name.
+  deinit {
+    channel.setMethodCallHandler(nil)
   }
 
   // Flutter calls the protocol method to obtain the actual UIView to embed.

@@ -26,9 +26,9 @@ A standard Flutter app for learning how to embed a native Android View or iOS UI
 | Android native view | Kotlin view and registered factory embedded below the Flutter controls with `AndroidView`. |
 | iOS native view | UIKit view and registered Swift factory embedded below the Flutter controls with `UiKitView`. |
 | Creation parameters | Both native fields start with `Hello from Flutter`. |
-| Bidirectional communication | Implemented on Android. iOS support is planned. |
+| Bidirectional communication | Implemented between Flutter and the native view on Android and iOS. |
 
-Both platforms show the Flutter and native controls on the same screen. The native field starts with `Hello from Flutter` on both. Android can send text in either direction after its channel is ready. The iOS send buttons stay disabled until runtime communication is connected.
+Both platforms show the Flutter and native controls on the same screen. The native field starts with `Hello from Flutter`. After the channel is ready, either send button replaces the text in the other field.
 
 ## Platform Views and Add-to-App
 
@@ -97,15 +97,15 @@ flutter_platform_view_demo/
 | --- | --- |
 | `lib/main.dart` | Starts Flutter and defines the single message screen. The screen's state owns its `TextEditingController` and the Dart side of the active view channel. |
 | `lib/native_platform_view.dart` | Selects `AndroidView` or `UiKitView`, reserves finite space for the native view, and supplies the shared initial message. |
-| `test/widget_test.dart` | Simulates each platform's creation request and checks view bounds and the initialization payload. The Android case also covers channel readiness, text exchange, error replies, and Dart handler cleanup. |
+| `test/widget_test.dart` | Simulates each platform's creation and channel requests. Both variants check view bounds, the initial payload, readiness, text exchange, error replies, and Dart handler cleanup. |
 | `MainActivity.kt` | Hosts Flutter with `FlutterActivity`, gets the engine's messenger, and registers the Android factory. |
 | `NativeTextView.kt` | Owns the native Android controls and handles runtime messages for that view. Its `getView()` returns the same root throughout the instance's lifetime. |
 | `NativeViewFactory.kt` | Defines the view type and creation codec and supplies the initial message and view-specific channel to each new `NativeTextView`. |
 | `AndroidManifest.xml` | Declares the launcher activity and requests window resizing for the soft keyboard. |
 | `android/settings.gradle.kts` and `android/app/build.gradle.kts` | Locate the Flutter Gradle plugin, declare the Android app, and set its SDK and JVM options. The wrapper properties pin Gradle. |
 | `AppDelegate.swift` and `SceneDelegate.swift` | Use the template's Flutter application and scene lifecycle. The app delegate registers generated plugins and the UIKit view factory when Flutter initializes the implicit engine. |
-| `NativeTextView.swift` | Implements `FlutterPlatformView`. Its root `UIView` contains a vertical `UIStackView` with a `UILabel`, a single-line `UITextField`, and a `UIButton`. Auto Layout positions the controls inside the root. Sending stays disabled until the iOS channel is connected. |
-| `NativeViewFactory.swift` | Implements `FlutterPlatformViewFactory`, selects the creation-argument codec, and supplies the frame and decoded initial message to the UIKit view. |
+| `NativeTextView.swift` | Implements `FlutterPlatformView` and owns the UIKit controls and the iOS side of the message channel. Auto Layout positions the controls inside the root. |
+| `NativeViewFactory.swift` | Implements `FlutterPlatformViewFactory`, selects the creation-argument codec, and supplies the frame, decoded initial message, and channel to the UIKit view. |
 | `Info.plist` and `project.pbxproj` | Configure the iOS app and scene lifecycle, bundle identifier, and deployment target. |
 | `pubspec.yaml` and `pubspec.lock` | Declare the SDK and dependencies and record their resolved versions. Retain the lockfile to reproduce dependency resolution. |
 | `analysis_options.yaml` | Enables the Flutter lint rules and leaves build output and native sources to their own tooling. |
@@ -183,9 +183,9 @@ Each factory checks that the arguments form a map and that `initialMessage` is a
 
 ## Runtime communication
 
-The channel name is `com.dharam.platform_view_demo/native_text_view/<viewId>`. Flutter assigns the ID when it creates a Platform View. Android receives the ID in `NativeViewFactory.create()`, and Dart receives it in `onPlatformViewCreated`. A per-view name lets multiple instances use the same method contract without replacing each other's handlers or sending a message to the wrong text field.
+The channel name is `com.dharam.platform_view_demo/native_text_view/<viewId>`. Flutter assigns the ID when it creates a Platform View. The Android and iOS factories receive the ID as a creation argument, and Dart receives it in `onPlatformViewCreated`. A per-view name lets multiple instances use the same method contract without replacing each other's handlers or sending a message to the wrong text field.
 
-`MainActivity` gets the `BinaryMessenger` from the host engine's `DartExecutor`. The messenger carries binary messages between Dart and Android. `MethodChannel` uses `StandardMethodCodec` by default to encode a method name and its arguments, then decode the success or error reply. The engine shared with the Flutter screen also hosts the native view. [Dart MethodChannel API](https://api.flutter.dev/flutter/services/MethodChannel-class.html) · [Android MethodChannel API](https://api.flutter.dev/javadoc/io/flutter/plugin/common/MethodChannel.html)
+On Android, `MainActivity` gets the `BinaryMessenger` from the host engine's `DartExecutor`. On iOS, `AppDelegate` gets the `FlutterBinaryMessenger` from the engine bridge's plugin registrar. The messengers carry binary messages between Dart and the host platform. The default standard method codec encodes each method name and its arguments and decodes the success or error reply. Each app uses the engine already shared by the Flutter screen and its embedded view. [Dart MethodChannel API](https://api.flutter.dev/flutter/services/MethodChannel-class.html) · [Android MethodChannel API](https://api.flutter.dev/javadoc/io/flutter/plugin/common/MethodChannel.html) · [iOS FlutterMethodChannel API](https://api.flutter.dev/ios-embedder/interface_flutter_method_channel.html)
 
 ### Method contract
 
@@ -195,7 +195,7 @@ The channel name is `com.dharam.platform_view_demo/native_text_view/<viewId>`. F
 | `setMessage` | Flutter → native | `String` | `null` | Set the text of the existing native field. |
 | `onMessageSubmitted` | Native → Flutter | `String` | `null` | Set the value of the existing Flutter field. |
 
-The two message methods accept empty strings. An incorrect argument type returns `invalid_arguments`. An unknown method receives an unimplemented reply, represented by `MissingPluginException` when Dart calls an unavailable native method. Dart shows a brief error if a call on the active channel fails. Android logs a reply failure without recording the submitted text.
+The two message methods accept empty strings. An incorrect argument type returns `invalid_arguments`. An unknown method receives an unimplemented reply, represented by `MissingPluginException` when Dart calls an unavailable native method. Dart shows a brief error if a call on the active channel fails. Kotlin and Swift log reply failures without recording the submitted text.
 
 ### Startup and message flow
 
@@ -203,30 +203,41 @@ The two message methods accept empty strings. An incorrect argument type returns
 sequenceDiagram
     participant D as Flutter message screen
     participant E as Flutter engine
-    participant A as NativeTextView on Android
-    D->>E: AndroidView requests a native view
-    E->>A: Build view through the registered factory
-    A->>A: Register native handler during construction
-    A-->>E: Factory returns view with handler installed
+    participant N as Kotlin or Swift NativeTextView
+    D->>E: AndroidView or UiKitView requests a native view
+    E->>N: Build view through the registered factory
+    N->>N: Register native handler during construction
+    N-->>E: Factory returns view with handler installed
     E-->>D: Creation callback provides view ID
     D->>D: Register Dart handler for the same ID
-    Note over D,A: Runtime calls use the per-view MethodChannel
-    D->>A: initialize(null)
-    A->>A: Enable Send to Flutter
-    A-->>D: Success enables Send to Native
-    D->>A: setMessage(text)
-    A->>A: Update the existing EditText
-    A-->>D: null
-    A->>D: onMessageSubmitted(text)
+    Note over D,N: Runtime calls use the per-view MethodChannel
+    D->>N: initialize(null)
+    N->>N: Enable Send to Flutter
+    N-->>D: Success enables Send to Native
+    D->>N: setMessage(text)
+    N->>N: Update the existing EditText or UITextField
+    N-->>D: null
+    N->>D: onMessageSubmitted(text)
     D->>D: Update the existing TextEditingController
-    D-->>A: null
+    D-->>N: null
 ```
 
-The factory installs the native receiver before Flutter reports creation. Dart installs its receiver before calling `initialize`, so an immediate native tap has a Dart handler ready. Dart awaits the acknowledgement before enabling its own send button. Android handles the default channel callbacks on the Android main thread and changes the native controls there. Dart awaits Android's asynchronous replies and updates Flutter UI from the app's isolate.
+The factory installs the native receiver before Flutter reports creation. Dart installs its receiver before calling `initialize`, so an immediate native tap has a Dart handler ready. Dart awaits the acknowledgement before enabling its own send button. Both platforms handle the default channel callbacks on their main thread and update their own native text field there. For the reverse direction, Android's click listener reads `EditText.text`, and the iOS button's target-action selector reads `UITextField.text`. Both call `onMessageSubmitted` on the same channel. Dart updates its controller on the app's isolate.
 
 ### Identity and cleanup
 
-The `AndroidView` stays in the same position in the widget tree as readiness or field contents change. Its controller and native view therefore survive ordinary Flutter rebuilds. The channel only updates the field. Removing the screen clears the Dart handler before disposing the text controller. Android's `PlatformView.dispose()` clears both its native click listener and the channel handler, releasing the messenger's reference to the view. The native acknowledgement callback has no view reference. Before changing its readiness state or reporting an error, Dart checks that the screen is still mounted and the reply belongs to its current channel.
+The platform widget stays in the same tree position as readiness or the field contents change. Its controller and view therefore survive ordinary Flutter rebuilds. Removing the screen clears the Dart handler before disposing the text controller. Android's `PlatformView.dispose()` clears both its click listener and channel handler. On iOS, the channel closure captures the view weakly, so the messenger cannot keep it alive. Automatic Reference Counting (ARC) calls `deinit` when the final strong reference is released, and the view removes its handler there. The native reply handlers on both platforms can report delivery errors without retaining an instance. Before changing readiness or reporting an error, Dart checks that the screen is mounted and the reply belongs to its current channel.
+
+```mermaid
+flowchart TD
+    Remove["Remove the demo screen"] --> Engine["Flutter disposes its platform controller"]
+    Remove --> Screen["Screen removes Dart handler and disposes text controller"]
+    Engine --> Android["Android calls PlatformView.dispose"]
+    Engine --> IOS["iOS releases the Platform View"]
+    Android --> AHandler["Remove click listener and method handler"]
+    IOS --> Deinit["ARC runs deinit on last release"]
+    Deinit --> IHandler["Remove method handler"]
+```
 
 ## Setup
 
@@ -280,15 +291,16 @@ flutter test --no-pub --reporter expanded
 | Check | Result |
 | --- | --- |
 | Static analysis | Passed with no issues |
-| Flutter widget tests | Passed for both registered view creation requests, encoded initialization payloads, and finite bounds. The Android case also covered readiness, two-way Unicode and empty input, error cases, and Dart handler cleanup. |
+| Flutter widget tests | Both platform variants passed for the creation request, encoded initial payload, finite bounds, readiness, two-way Unicode and empty input, error cases, and Dart handler cleanup. |
 | Android factory registration | The app built and launched with the startup registration check enabled. |
 | Android 17, API 37 emulator | Both sections rendered together. Both fields accepted independent text, and tapping the native field moved focus to it with the soft keyboard shown. Tapping the disabled native button left both fields unchanged. The engine logged view-hierarchy hosting with the SurfaceProducer backend. |
 | Android creation parameters | A cold launch showed `Hello from Flutter` in the native field and an empty Flutter field. The native field accepted an edit and kept it when focus moved to Flutter. Missing and malformed payloads were not exercised on the emulator. |
-| iPhone 18 Pro simulator, iOS 27.3 | Runner built and launched. A capture showed both sections together. A local XCTest UI check tapped the native field, showed the soft keyboard, entered text, and confirmed the native send button was disabled. This check used a temporary harness under the ignored build directory. |
+| iPhone 18 Pro simulator, iOS 27.3 | Runner built and launched. A capture showed both sections together. Local XCTest UI checks used a temporary harness under the ignored build directory. |
 | iOS creation parameters | A local XCTest UI check verified that a fresh launch showed `Hello from Flutter` in the UIKit field and accepted an edit. Missing and malformed payloads were not exercised on the simulator. |
 | Android MethodChannel | Repeated sends passed in both directions on the Android 17 emulator with the soft keyboard open. Cases included the two Hello messages, empty messages clearing the receiving field, and multiline text with punctuation. Unicode transport and error replies were exercised in the Dart widget test. Native disposal and malformed calls to the Android handler remain unverified. |
+| iOS MethodChannel | The simulator UI test passed repeated sends in both directions, including punctuation and empty messages. It verified keyboard visibility when editing each field, and both buttons were reachable with the keyboard open. Native handler disposal and malformed calls to the Swift handler remain unverified. |
 
-Start a fresh app instance and confirm the native field already shows `Hello from Flutter`. Tap the native field and edit the value with the soft keyboard. On Android, enter a different message in Flutter and tap **Send to Native**, then edit the native field and tap **Send to Flutter**. Repeat with a blank input to confirm you can clear either field. If Flutter cannot list the Android targets, run `adb devices -l` to check the ADB connection. On macOS, use `xcrun simctl list devices available` to check which iOS simulators are available.
+Start a fresh app instance and confirm the native field already shows `Hello from Flutter`. Enter a different message in Flutter and tap **Send to Native**, then edit the native field and tap **Send to Flutter**. Repeat with a blank input to confirm you can clear either field. If Flutter cannot list the Android targets, run `adb devices -l` to check the ADB connection. On macOS, use `xcrun simctl list devices available` to check which iOS simulators are available.
 
 ## References and related project
 

@@ -35,12 +35,13 @@ class NativePlatformView extends StatelessWidget {
         creationParamsCodec: const StandardMessageCodec(),
         onPlatformViewCreated: onPlatformViewCreated,
       ),
-      // Reuse the same initialization data on iOS. The iOS factory selects
-      // FlutterStandardMessageCodec to decode it.
-      TargetPlatform.iOS => const UiKitView(
+      // The iOS factory decodes the same data with FlutterStandardMessageCodec
+      // and provides the view ID through the same creation callback.
+      TargetPlatform.iOS => UiKitView(
         viewType: viewType,
         creationParams: _creationParams,
-        creationParamsCodec: StandardMessageCodec(),
+        creationParamsCodec: const StandardMessageCodec(),
+        onPlatformViewCreated: onPlatformViewCreated,
       ),
       _ => null,
     };
